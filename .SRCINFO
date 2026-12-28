@@ -1,0 +1,76 @@
+pkgbase = kata-containers
+	pkgdesc = Lightweight virtual machines for containers
+	pkgver = 4.5.0
+	pkgrel = 1
+	url = https://katacontainers.io
+	arch = x86_64
+	license = Apache-2.0
+	makedepends = rust
+	makedepends = rust-musl
+	makedepends = gperf
+	makedepends = kernel-headers-musl
+	makedepends = musl
+	makedepends = bc
+	makedepends = cpio
+	makedepends = busybox
+	makedepends = erofs-utils
+	makedepends = parted
+	makedepends = qemu-img
+	makedepends = virtiofsd
+	noextract = kata-containers-4.5.0-vendor.tar.gz
+	noextract = linux-6.18.62.tar.xz
+	options = !lto
+	source = kata-containers-4.5.0.tar.gz::https://github.com/kata-containers/kata-containers/archive/refs/tags/4.5.0.tar.gz
+	source = https://github.com/kata-containers/kata-containers/releases/download/4.5.0/kata-containers-4.5.0-vendor.tar.gz
+	source = https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.62.tar.xz
+	source = https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.62.tar.sign
+	source = https://github.com/seccomp/libseccomp/releases/download/v2.6.1/libseccomp-2.6.1.tar.gz
+	source = https://github.com/seccomp/libseccomp/releases/download/v2.6.1/libseccomp-2.6.1.tar.gz.asc
+	validpgpkeys = 647F28654894E3BD457199BE38DBBDC86092693E
+	validpgpkeys = 47A68FCE37C7D7024FD65E11356CE62C2B524099
+	b2sums = 8276c34354d098cbdc9c4b99726cf36c5e8aa6262e5a57e3b2109b73cc3d7774b1b09d12b6d939acfedf6808bd95c4d22cc80d2fa7973e69dfa0852248d825f3
+	b2sums = 0874be2ca11a724d88bd3cebcf4b800f2e209a53c382f770c8a9449fcded9d4e04aa93c2bb0034b3363f7bbbe1f6316a4eb3ae30c2291f9ed2ad3362497d7f0b
+	b2sums = e5b0eef407345ad6b114f9cdcc8df965b35b4250a6a22ed6c5ca3cb4a932363961fbf6848ae35affe8447a84a970c603c82ae816cb1b5ba1e2fa19459ddad0b5
+	b2sums = SKIP
+	b2sums = 05d9d1b584afa399f1f3cb8d27b659aabbbe66b639743ee48b186d44ee506a6399c84acb08ec216e0f26d15b94f6e37464dd4568327ac879e30a8a12615bc1f5
+	b2sums = SKIP
+
+pkgname = kata-runtime
+	pkgdesc = Lightweight virtual machines for containers (runtime)
+	depends = glibc
+	depends = libgcc
+	depends = kata-containers-image=4.5.0
+	depends = kata-kernel=4.5.0
+	depends = virtiofsd
+	optdepends = qemu-system-x86: default hypervisor
+	optdepends = cloud-hypervisor: alternative hypervisor
+	optdepends = firecracker: alternative hypervisor
+	optdepends = containerd: run containers with Kata
+	optdepends = kata-ctl: debugging, monitoring and volume management
+	provides = kata2-runtime
+	conflicts = kata1-runtime
+	conflicts = kata2-runtime
+
+pkgname = kata-ctl
+	pkgdesc = Lightweight virtual machines for containers (command line tool)
+	depends = glibc
+	depends = libgcc
+	optdepends = kata-runtime: manage running sandboxes
+
+pkgname = kata-containers-image
+	pkgdesc = Lightweight virtual machines for containers (guest image and initrd)
+	license = Apache-2.0
+	license = GPL-2.0-only
+	license = LGPL-2.1-only
+	license = MIT
+	provides = kata2-containers-image
+	conflicts = kata2-containers-image
+	conflicts = kata-containers-image-bin
+
+pkgname = kata-kernel
+	pkgdesc = Lightweight virtual machines for containers (guest kernel)
+	license = GPL-2.0-only
+	provides = linux-kata
+	conflicts = linux-kata
+	options = !strip
+	options = !debug
