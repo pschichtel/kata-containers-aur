@@ -7,6 +7,7 @@ pkgbase = kata-containers
 	license = Apache-2.0
 	makedepends = rust
 	makedepends = rust-musl
+	makedepends = cmake
 	makedepends = gperf
 	makedepends = kernel-headers-musl
 	makedepends = musl
@@ -16,6 +17,8 @@ pkgbase = kata-containers
 	makedepends = erofs-utils
 	makedepends = parted
 	makedepends = qemu-img
+	makedepends = kmod
+	makedepends = openssl
 	makedepends = virtiofsd
 	noextract = kata-containers-4.5.0-vendor.tar.gz
 	noextract = linux-6.18.62.tar.xz
@@ -39,32 +42,29 @@ pkgname = kata-runtime
 	pkgdesc = Lightweight virtual machines for containers (runtime)
 	depends = glibc
 	depends = libgcc
+	depends = openssl
 	depends = kata-containers-image=4.5.0
 	depends = kata-kernel=4.5.0
 	depends = virtiofsd
 	optdepends = qemu-system-x86: default hypervisor
 	optdepends = cloud-hypervisor: alternative hypervisor
 	optdepends = firecracker: alternative hypervisor
+	optdepends = kata-kernel-dragonball: guest kernel for the built-in Dragonball hypervisor
 	optdepends = containerd: run containers with Kata
 	optdepends = kata-ctl: debugging, monitoring and volume management
-	provides = kata2-runtime
-	conflicts = kata1-runtime
-	conflicts = kata2-runtime
 
 pkgname = kata-ctl
 	pkgdesc = Lightweight virtual machines for containers (command line tool)
 	depends = glibc
+	depends = kmod
 	depends = libgcc
+	depends = openssl
 	optdepends = kata-runtime: manage running sandboxes
 
 pkgname = kata-containers-image
 	pkgdesc = Lightweight virtual machines for containers (guest image and initrd)
 	license = Apache-2.0
 	license = GPL-2.0-only
-	license = LGPL-2.1-only
-	license = MIT
-	provides = kata2-containers-image
-	conflicts = kata2-containers-image
 	conflicts = kata-containers-image-bin
 
 pkgname = kata-kernel
@@ -72,5 +72,11 @@ pkgname = kata-kernel
 	license = GPL-2.0-only
 	provides = linux-kata
 	conflicts = linux-kata
+	options = !strip
+	options = !debug
+
+pkgname = kata-kernel-dragonball
+	pkgdesc = Lightweight virtual machines for containers (Dragonball guest kernel)
+	license = GPL-2.0-only
 	options = !strip
 	options = !debug

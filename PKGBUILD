@@ -6,6 +6,7 @@ pkgname=(
   kata-ctl
   kata-containers-image
   kata-kernel
+  kata-kernel-dragonball
 )
 pkgver=4.5.0
 pkgrel=1
@@ -13,6 +14,8 @@ pkgrel=1
 _kernelver=6.18.62
 _seccompver=2.6.1
 _kerneldir=linux-$_kernelver-kata-$pkgver
+# build-kernel.sh options for the kernel with upstream's Dragonball patches
+_dragonball_args=(-b dragonball-experimental -t dragonball)
 pkgdesc="Lightweight virtual machines for containers"
 arch=(x86_64)
 url="https://katacontainers.io"
@@ -21,6 +24,8 @@ makedepends=(
   # runtime and agent
   rust
   rust-musl
+  # bundled zlib-ng of Dragonball
+  cmake
   # static libseccomp for the agent
   gperf
   kernel-headers-musl
@@ -33,7 +38,9 @@ makedepends=(
   erofs-utils
   parted
   qemu-img
-  # runtime dependency of kata-runtime
+  # runtime dependencies of kata-runtime and kata-ctl
+  kmod
+  openssl
   virtiofsd
 )
 # LTO objects from C dependencies cannot be linked into the static musl agent
@@ -62,14 +69,19 @@ validpgpkeys=(
   47A68FCE37C7D7024FD65E11356CE62C2B524099 # Tom Hromatka (libseccomp)
 )
 
+_cgroup2="cgroup_no_v1=all systemd.unified_cgroup_hierarchy=1"
 _make_args=(
   PREFIX=/usr
   BINDIR=/usr/bin
   LIBEXECDIR=/usr/lib
   LIBC=gnu
-  # The default features of runtime-rs. Left out: dragonball (needs its own
-  # patched kernel) and openvmm (not packaged for Arch).
-  RUNTIME_RS_BACKENDS=qemu,cloud-hypervisor,firecracker,remote
+  # The default features of runtime-rs and dragonball. Left out: openvmm (not
+  # packaged for Arch).
+  RUNTIME_RS_BACKENDS=qemu,cloud-hypervisor,firecracker,remote,dragonball
+  # Upstream relies on systemd in the guest to use cgroup v2 for these two. The
+  # agent as init needs to be told, and the kernel lacks most of cgroup v1.
+  KERNELPARAMS_DB="console=ttyS1 agent.log_vport=1025 $_cgroup2"
+  KERNELPARAMS_FC="console=ttyS0 agent.log_vport=1025 $_cgroup2"
 )
 
 _env() {
@@ -80,17 +92,27 @@ _env() {
   export CARGO_TARGET_DIR="$srcdir/target"
 }
 
+_build_kernel_sh() {
+  local dir="$1"; shift
+  "$srcdir/$pkgbase-$pkgver/tools/packaging/kernel/build-kernel.sh" \
+    -a "$CARCH" -v "$_kernelver" -k "$srcdir/$dir" "$@"
+}
+
+_setup_kernel() {
+  # Keep an already configured kernel tree, so that repeated builds are incremental
+  cd "$srcdir"
+  [[ ! -f "$1/.config" ]] || return 0
+  # build-kernel.sh downloads nothing if it finds the tarball and its checksum
+  sha256sum "linux-$_kernelver.tar.xz" > "linux-$_kernelver.tar.xz.sha256"
+  _build_kernel_sh "$@" -f setup < /dev/null
+}
+
 prepare() {
   cd "$pkgbase-$pkgver"
   tar -xf "$srcdir/$pkgbase-$pkgver-vendor.tar.gz" ./.cargo ./vendor
 
-  # Keep an already configured kernel tree, so that repeated builds are incremental
-  cd "$srcdir"
-  [[ ! -f "$_kerneldir/.config" ]] || return 0
-  # build-kernel.sh downloads nothing if it finds the tarball and its checksum
-  sha256sum "linux-$_kernelver.tar.xz" > "linux-$_kernelver.tar.xz.sha256"
-  "$pkgbase-$pkgver/tools/packaging/kernel/build-kernel.sh" \
-    -a "$CARCH" -v "$_kernelver" -k "$srcdir/$_kerneldir" -f setup < /dev/null
+  _setup_kernel "$_kerneldir"
+  _setup_kernel "$_kerneldir-dragonball" "${_dragonball_args[@]}"
 }
 
 _build_agent() {
@@ -103,6 +125,11 @@ _build_agent() {
     make
     make install
   fi
+
+  # The protocols crate generates its sources in place, once for the agent and once
+  # for the runtime. Reset the timestamps, to not rebuild on the next run.
+  cd "$srcdir/$pkgbase-$pkgver/src/libs/protocols"
+  touch -r Cargo.toml src/*.rs
 
   cd "$srcdir/$pkgbase-$pkgver/src/agent"
   make src/version.rs
@@ -121,7 +148,7 @@ _build_runtime() {
   # both at once compiles them only once.
   CARGO_PROFILE_RELEASE_LTO=thin \
     cargo build --frozen --release --target "$CARCH-unknown-linux-gnu" \
-    -p runtime-rs -p kata-ctl
+    -p runtime-rs -p kata-ctl --features runtime-rs/dragonball
 }
 
 _build_image() {
@@ -173,6 +200,7 @@ build() {
   KBUILD_BUILD_TIMESTAMP="$(date -Rur "$_kerneldir/Makefile")"
   export KBUILD_BUILD_TIMESTAMP
   make -C "$_kerneldir" ARCH="$CARCH" vmlinux bzImage
+  make -C "$_kerneldir-dragonball" ARCH="$CARCH" vmlinux bzImage
 }
 
 check() {
@@ -188,6 +216,7 @@ package_kata-runtime() {
   depends=(
     glibc
     libgcc
+    openssl
     "kata-containers-image=$pkgver"
     "kata-kernel=$pkgver"
     virtiofsd
@@ -196,11 +225,10 @@ package_kata-runtime() {
     'qemu-system-x86: default hypervisor'
     'cloud-hypervisor: alternative hypervisor'
     'firecracker: alternative hypervisor'
+    'kata-kernel-dragonball: guest kernel for the built-in Dragonball hypervisor'
     'containerd: run containers with Kata'
     'kata-ctl: debugging, monitoring and volume management'
   )
-  provides=(kata2-runtime)
-  conflicts=(kata1-runtime kata2-runtime)
 
   _env
   cd "$pkgbase-$pkgver/src/runtime-rs"
@@ -217,7 +245,9 @@ package_kata-ctl() {
   pkgdesc+=" (command line tool)"
   depends=(
     glibc
+    kmod
     libgcc
+    openssl
   )
   optdepends=('kata-runtime: manage running sandboxes')
 
@@ -227,14 +257,11 @@ package_kata-ctl() {
 
 package_kata-containers-image() {
   pkgdesc+=" (guest image and initrd)"
-  license=(Apache-2.0 GPL-2.0-only LGPL-2.1-only MIT)
-  provides=(kata2-containers-image)
-  conflicts=(kata2-containers-image kata-containers-image-bin)
+  license=(Apache-2.0 GPL-2.0-only) # kata-agent, busybox
+  conflicts=(kata-containers-image-bin)
 
   install -Dm644 -t "$pkgdir/usr/share/kata-containers" \
     kata-containers.img kata-containers-initrd.img
-  install -Dm644 "libseccomp-$_seccompver/LICENSE" \
-    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.libseccomp"
 }
 
 package_kata-kernel() {
@@ -244,7 +271,14 @@ package_kata-kernel() {
   conflicts=(linux-kata)
   options=(!strip !debug)
 
-  DESTDIR="$pkgdir" PREFIX=/usr \
-    "$pkgbase-$pkgver/tools/packaging/kernel/build-kernel.sh" \
-    -a "$CARCH" -v "$_kernelver" -k "$srcdir/$_kerneldir" install
+  DESTDIR="$pkgdir" PREFIX=/usr _build_kernel_sh "$_kerneldir" install
+}
+
+package_kata-kernel-dragonball() {
+  pkgdesc+=" (Dragonball guest kernel)"
+  license=(GPL-2.0-only)
+  options=(!strip !debug)
+
+  DESTDIR="$pkgdir" PREFIX=/usr _build_kernel_sh "$_kerneldir-dragonball" \
+    "${_dragonball_args[@]}" install
 }
